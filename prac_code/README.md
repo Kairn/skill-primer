@@ -26,3 +26,4 @@ just lint
 - [Stream Processor](./problems/stream_processor.py) - Asynchronous generator of events from chunked data stream.
 - [Circuit Breaker](./problems/circuit_breaker.py) - Circuit breaker for an unreliable API.
 - [Idempotent Handler](./problems/idempotent_handler.py) - An idempotent job processing handler that deduplicates requests.
+- [LLM Orchestrator](./problems/llm_orchestrator.py) - Implementation of a simple agent loop orchestration pipeline.
