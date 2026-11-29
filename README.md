@@ -19,6 +19,7 @@ Concise yet deep discussions on practical patterns, strategies, and technologies
 * [LB](design_patterns/lb.md) - Load balancing techniques and modern optimizations.
 * [Sharding](design_patterns/shard.md) - Sharding/partitioning strategies in real systems and nuances.
 * [Throttling](design_patterns/throttling.md) - Throttling (rate limiting) methods for non-trivial applications.
+* [GraphQL](design_patterns/gql.md) - GraphQL basics and tradeoffs.
 
 ## OS and System Internals :penguin:
 
