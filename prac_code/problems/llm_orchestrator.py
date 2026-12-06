@@ -39,20 +39,20 @@ class TransientToolError(TransientError):
     """Raised by a tool for a temporary failure (e.g. upstream timeout)."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class ToolCall:
     name: str
     argument: str
 
 
-@dataclass
+@dataclass(frozen=True)
 class ToolResult:
     call: ToolCall
     output: str
     is_error: bool = False
 
 
-@dataclass
+@dataclass(frozen=True)
 class LLMResponse:
     text: str | None = None
     tool_calls: list[ToolCall] = field(
@@ -75,7 +75,7 @@ class StopReason(Enum):
     LOOP_DETECTED = "loop_detected"
 
 
-@dataclass
+@dataclass(frozen=True)
 class RunResult:
     final_text: str | None  # None unless stop_reason is COMPLETED
     stop_reason: StopReason
@@ -95,6 +95,65 @@ class LLMClient(Protocol):
 
 
 # ---------- Implementation ----------
+import random
+from typing import ParamSpec, TypeVar
+
+P = ParamSpec("P")
+R = TypeVar("R")
+
+
+class RetryExhaustion(Exception):
+    """Exhausted all retries."""
+
+
+class RetryError(Exception):
+    """Error from retry wrapper."""
+
+    def __init__(self, cause: Exception):
+        self.cause = cause
+
+
+async def retry_async[R](
+    func: Callable[P, Awaitable[R]],
+    *args: P.args,
+    max_retries: int = 1,
+    delay: float = 1.0,
+    **kwargs: P.kwargs,
+) -> R:
+    max_attempts: int = 1 + max_retries
+    for attempt in range(1, max_attempts + 1):
+        try:
+            result: R = await func(*args, **kwargs)
+            return result
+        except TransientError:
+            if attempt >= max_attempts:
+                raise RetryError(RetryExhaustion())
+            max_delay: float = 2 ** (attempt - 1) * delay
+            await asyncio.sleep(random.uniform(delay, max_delay))
+        except Exception as e:
+            raise RetryError(e)
+
+
+async def call_tool(
+    tools: ToolRegistry,
+    tc: ToolCall,
+    max_retries: int = 1,
+    max_tool_output_chars: int = 2000,
+) -> ToolResult:
+    if not tools or tc.name not in tools:
+        return ToolResult(call=tc, output="no_such_tool", is_error=True)
+    tool_output: str
+    try:
+        tool_output = await retry_async(
+            tools[tc.name], tc.argument, max_retries=max_retries
+        )
+    except RetryError as e:
+        return ToolResult(call=tc, output=str(e.cause), is_error=True)
+    return ToolResult(
+        call=tc, output=tool_output[:max_tool_output_chars], is_error=False
+    )
+
+
 async def run_agent(
     llm: LLMClient,
     tools: ToolRegistry,
@@ -105,7 +164,73 @@ async def run_agent(
     Run the agent loop once, from `prompt` to a final answer. Must NOT raise for LLM or tool failures.
     """
     config = config or AgentConfig()
-    raise NotImplementedError
+
+    step: int = 0
+    llm_calls: int = 0
+    tool_calls: int = 0
+    tool_errors: int = 0
+    tool_repeats: dict[ToolCall, int] = {}
+    tool_results: list[ToolResult] = []
+    llm_resp: LLMResponse | None = None
+
+    while True:
+        step += 1
+
+        try:
+            llm_resp = await retry_async(
+                llm.complete, prompt, tool_results, max_retries=config.max_retries
+            )
+            llm_calls += 1
+        except Exception:
+            return RunResult(
+                final_text=None,
+                stop_reason=StopReason.LLM_ERROR,
+                llm_calls=llm_calls,
+                tool_calls=tool_calls,
+                tool_errors=tool_errors,
+            )
+
+        if step >= config.max_steps and llm_resp.tool_calls:
+            return RunResult(
+                final_text=None,
+                stop_reason=StopReason.MAX_STEPS,
+                llm_calls=llm_calls,
+                tool_calls=tool_calls,
+                tool_errors=tool_errors,
+            )
+        elif not llm_resp.tool_calls:
+            return RunResult(
+                final_text=llm_resp.text,
+                stop_reason=StopReason.COMPLETED,
+                llm_calls=llm_calls,
+                tool_calls=tool_calls,
+                tool_errors=tool_errors,
+            )
+
+        for tc in llm_resp.tool_calls:
+            tool_repeats[tc] = tool_repeats.get(tc, 0) + 1
+            if (
+                config.max_identical_calls is not None
+                and tool_repeats[tc] > config.max_identical_calls
+            ):
+                return RunResult(
+                    final_text=None,
+                    stop_reason=StopReason.LOOP_DETECTED,
+                    llm_calls=llm_calls,
+                    tool_calls=tool_calls,
+                    tool_errors=tool_errors,
+                )
+
+            tool_result = await call_tool(
+                tools,
+                tc,
+                max_retries=config.max_retries,
+                max_tool_output_chars=config.max_tool_output_chars,
+            )
+            tool_results.append(tool_result)
+            tool_calls += 1
+            if tool_result.is_error:
+                tool_errors += 1
 
 
 # ---------- Testing ----------
