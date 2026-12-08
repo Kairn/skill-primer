@@ -31,6 +31,6 @@ P2P doesn't sit on top of common transport protocols (e.g. TCP), and thus handsh
 ### Topology and Scaling
 Worth discussing if propagation latency matters and the network group is large. A typical real-time web app (gaming/voice) will simply fully connect the peers, and meeting services such as Zoom switches to SFU, a lightweight forwarding server that centralizes routing again.
 
-![Comparison of P2P network topologies](assets/p2p-topologies.svg)
+![Comparison of P2P network topologies](assets/p2p_topologies.svg)
 
 This is general to information propagation and scaling a large group of connected nodes (consensus) rather than a pure P2P concept. Bigger networks like BitTorrent and Blockchain favor a looser topology for scalability, and smaller groups that need fast consistency guarantees will pay for more structure and connected links.

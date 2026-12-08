@@ -29,4 +29,4 @@ Cassandra's virtual nodes (vnodes) implementation is another example. As a full-
 1. Heterogenous hardware - more vnodes are allocated to beefier instances.
 2. Data migration - vnodes allow a node's data to be owned by multiple neighboring nodes, when nodes join or leave, data streaming can be done in parallel.
 
-![Comparison of P2P network topologies](assets/cassandra_vnode_ring_lookup.svg)
+![Cassandra vnode lookup](assets/cassandra_vnode_ring_lookup.svg)
