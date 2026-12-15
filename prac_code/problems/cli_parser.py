@@ -146,6 +146,25 @@ def parse_rules(spec: str) -> list[Rule]:
     return rules
 
 
+def find_rule(rules: list[Rule], key: str):
+    name = key[1:] if len(key) == 2 else key[2:]
+    if (len(name) == 1 and len(key) != 2) or (
+        len(name) > 1 and not key.startswith("--")
+    ):
+        raise ParseError(f"{key} is not a valid option")
+    for rule in rules:
+        if name == rule.name or (rule.short and rule.short == name):
+            return rule
+    raise ParseError(f"Option {key} is not in the rules")
+
+
+def is_neg_num(val: str) -> bool:
+    try:
+        return float(val) < 0
+    except ValueError:
+        return False
+
+
 def parse_args(rules: list[Rule], argv: list[str]) -> ParseResult:
     """
     Parse the command-line tokens `argv` (no program name) using `rules`.
@@ -176,7 +195,59 @@ def parse_args(rules: list[Rule], argv: list[str]) -> ParseResult:
             options:     verbose=True
             positionals: ["--timeout", "-v"]
     """
-    raise NotImplementedError
+    options: dict[str, Any] = {}
+    positionals: list[str] = []
+
+    ptr: int = 0
+    pos_break: bool = False
+    while ptr < len(argv):
+        token = argv[ptr]
+        ptr += 1
+        if pos_break:
+            positionals.append(token)
+            continue
+        if token == "--":
+            pos_break = True
+            continue
+
+        if not token.startswith("-"):
+            positionals.append(token)
+            continue
+
+        # Option handling
+        split = token.split("=", 1)
+        rule = find_rule(rules, split[0])
+        if rule.type == "flag":
+            if len(split) > 1:
+                raise ParseError(f"Flag option {split[0]} cannot have a value")
+            options[rule.name] = True
+            continue
+
+        raw_val = None
+        if len(split) == 2:
+            raw_val = split[1]
+        elif ptr >= len(argv):
+            raise ParseError(f"Option {split[0]} has no given value")
+        else:
+            raw_val = argv[ptr]
+            ptr += 1
+            if raw_val.startswith("-") and not is_neg_num(raw_val):
+                raise ParseError(f"Option {split[0]} has no given value")
+
+        try:
+            opt_val = convert_arg_value(rule.type, raw_val)
+            options[rule.name] = opt_val
+        except ValueError:
+            raise ParseError(f"Value {raw_val} is not valid for option {split[0]}")
+
+    # Check rules
+    for rule in rules:
+        if rule.name not in options:
+            if rule.required:
+                raise ParseError(f"Missing required option: --{rule.name}")
+            options[rule.name] = rule.default
+
+    return ParseResult(options=options, positionals=positionals)
 
 
 # ---------- Testing ----------
@@ -305,14 +376,12 @@ class TestRuleParsing(CliTestCase):
 
 
 class TestArgParsing(CliTestCase):
-    @unittest.skip("")
     def test_defaults(self):
         res = self.parse([])
         self.assertIsInstance(res, ParseResult)
         self.assertEqual(res.options, DEFAULTS)
         self.assertEqual(res.positionals, [])
 
-    @unittest.skip("")
     def test_option_forms_and_type_conversion(self):
         self.assertEqual(self.opts(["--timeout", "9"])["timeout"], 9.0)
         self.assertEqual(self.opts(["--timeout=9"])["timeout"], 9.0)
@@ -325,7 +394,6 @@ class TestArgParsing(CliTestCase):
         self.assertEqual(v, "123")
         self.assertIs(type(v), str)
 
-    @unittest.skip("")
     def test_flags(self):
         self.assertIs(self.opts(["--verbose"])["verbose"], True)
         self.assertIs(self.opts(["-v"])["verbose"], True)
@@ -334,7 +402,6 @@ class TestArgParsing(CliTestCase):
         self.assertIs(res.options["verbose"], True)
         self.assertEqual(res.positionals, ["file.txt"])
 
-    @unittest.skip("")
     def test_positionals(self):
         res = self.parse(["a", "b", "c"])
         self.assertEqual(res.positionals, ["a", "b", "c"])
@@ -345,7 +412,6 @@ class TestArgParsing(CliTestCase):
         self.assertEqual(res.options["host"], "h")
         self.assertIs(res.options["verbose"], True)
 
-    @unittest.skip("")
     def test_double_dash_terminator(self):
         res = self.parse(["-v", "--", "--timeout", "1", "-v"])
         self.assertIs(res.options["verbose"], True)
@@ -355,7 +421,6 @@ class TestArgParsing(CliTestCase):
         self.assertEqual(self.parse(["a", "--"]).positionals, ["a"])
         self.assertEqual(self.parse(["--", "--", "a"]).positionals, ["--", "a"])
 
-    @unittest.skip("")
     def test_tricky_values(self):
         self.assertEqual(self.opts(["--offset", "-5"])["offset"], -5.0)
         self.assertEqual(self.opts(["--offset=-5"])["offset"], -5.0)
@@ -365,7 +430,6 @@ class TestArgParsing(CliTestCase):
         self.assertEqual(self.opts(["--name="])["name"], "")
         self.assertEqual(self.opts(["--name", "John Smith"])["name"], "John Smith")
 
-    @unittest.skip("")
     def test_repeats_and_purity(self):
         self.assertEqual(
             self.opts(["--timeout", "1", "--timeout", "2"])["timeout"], 2.0
@@ -381,7 +445,6 @@ class TestArgParsing(CliTestCase):
         self.assertEqual(second.options, DEFAULTS)
         self.assertEqual(second.positionals, [])
 
-    @unittest.skip("")
     def test_realistic_command_lines(self):
         res = self.parse(
             [
@@ -414,7 +477,6 @@ class TestArgParsing(CliTestCase):
 
 
 class TestErrors(CliTestCase):
-    @unittest.skip("")
     def test_unknown_option(self):
         self.assertParseError(["--bogus"], "--bogus")
         self.assertParseError(["--bogus=1"], "--bogus")
@@ -423,7 +485,6 @@ class TestErrors(CliTestCase):
         self.assertParseError(["--t", "1"], "--t")  # short name, two dashes
         self.assertParseError(["-timeout", "1"], "-timeout")  # long name, one dash
 
-    @unittest.skip("")
     def test_missing_value(self):
         self.assertParseError(["--timeout"], "--timeout")
         self.assertParseError(["-t"], "-t")
@@ -432,7 +493,6 @@ class TestErrors(CliTestCase):
         self.assertParseError(["--timeout", "--", "5"], "--timeout")
         self.assertParseError(["-t", "-v", "--host", "x"], "-t")
 
-    @unittest.skip("")
     def test_invalid_value(self):
         self.assertParseError(["--timeout", "abc"], "--timeout", "abc")
         self.assertParseError(["--timeout=abc"], "--timeout", "abc")
@@ -441,13 +501,11 @@ class TestErrors(CliTestCase):
         self.assertParseError(["--timeout="], "--timeout")
         self.assertParseError(["--offset", "-x"], "--offset")
 
-    @unittest.skip("")
     def test_missing_required(self):
         self.assertParseError([], "--name", spec=REQ_SPEC)
         self.assertParseError(["--timeout", "2", "file"], "--name", spec=REQ_SPEC)
         self.assertParseError(["--", "--name", "bob"], "--name", spec=REQ_SPEC)
 
-    @unittest.skip("")
     def test_flag_given_a_value(self):
         self.assertParseError(["--verbose=yes"], "--verbose")
         self.assertParseError(["--verbose="], "--verbose")
