@@ -28,3 +28,4 @@ just lint
 - [Idempotent Handler](./problems/idempotent_handler.py) - An idempotent job processing handler that deduplicates requests.
 - [LLM Orchestrator](./problems/llm_orchestrator.py) - Implementation of a simple agent loop orchestration pipeline.
 - [CLI Parser](./problems/cli_parser.py) - CLI rule and argument parser.
+- [Event Bus](./problems/event_bus.py) - An in-process pub-sub event bus.
