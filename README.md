@@ -40,3 +40,4 @@ Specific domain knowledge on AI inference engineering and infrastructure.
 * [Transformer](ai/transformer.md) - Introduction to LLM transform process in modern architecture and the computation required.
 * [Quantization](ai/quantization.md) - Quantization strategies with their savings, methods, and requirements.
 * [Speculative Decode](ai/spec_decode.md) - The speculative decoding technique in LLM inference.
+* [Parallelism](ai/parallelism.md) - Model parallelism strategies for serving frontier models at scale.
