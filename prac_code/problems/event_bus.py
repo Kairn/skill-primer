@@ -59,16 +59,58 @@ class PublishResult:
 # ---------- Implementation ----------
 class EventBus:
     def __init__(self) -> None:
-        raise NotImplementedError
+        self.subscriptions: dict[str, set[Subscription]] = {}
+        self._next_id: int = 0
+        self._lock = threading.Lock()
 
     def subscribe(self, topic: str, handler: Handler, is_async: bool) -> Subscription:
-        raise NotImplementedError
+        with self._lock:
+            id: int = self._next_id
+            self._next_id += 1
+            sub: Subscription = Subscription(
+                id=id, topic=topic, handler=handler, is_async=is_async
+            )
+            self.subscriptions.setdefault(topic, set()).add(sub)
+            return sub
 
     def unsubscribe(self, subscription: Subscription) -> None:
-        raise NotImplementedError
+        with self._lock:
+            subs = self.subscriptions.get(subscription.topic)
+            if not subs:
+                return
+            subs.discard(subscription)
+            if len(subs) == 0:
+                del self.subscriptions[subscription.topic]
 
     async def publish(self, topic: str, payload: str) -> PublishResult:
-        raise NotImplementedError
+        subs: list[Subscription]
+        with self._lock:
+            subs_set = self.subscriptions.get(topic)
+            if not subs_set:
+                return PublishResult(topic=topic, attempted=0)
+            subs = list(subs_set)
+
+        results = await asyncio.gather(
+            *[
+                sub.handler(payload)
+                if sub.is_async
+                else asyncio.to_thread(sub.handler, payload)
+                for sub in subs
+            ],
+            return_exceptions=True,
+        )
+
+        codes: dict[Subscription, int] = {}
+        failures: list[HandlerFailure] = []
+        for sub, result in zip(subs, results):
+            if isinstance(result, Exception):
+                failures.append(HandlerFailure(subscription=sub, error=result))
+            else:
+                codes[sub] = result
+
+        return PublishResult(
+            topic=topic, attempted=len(subs), codes=codes, failures=failures
+        )
 
 
 # ---------- Testing ----------
